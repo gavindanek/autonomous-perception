@@ -13,3 +13,8 @@ else:
     print("Data type:", image.dtype)
     print("Total elements:", image.size)
     print("Memory consumption:", image.nbytes)
+    cv2.imshow("KITTI Driving Scene", image)
+    cv2.waitKey(0)
+    cv2.destroyAllWindows()
+    rgb_image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+
