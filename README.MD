@@ -46,3 +46,9 @@ The first detection run needs internet access to download weights unless `models
 | 3D motion | Estimate object positions and relative velocities, account for camera motion, and visualize tracks from above. |
 | Scene understanding | Segment the road and predict short-term object trajectories. |
 | Evaluation | Compare models and image resolutions on held-out sequences using detection mAP, tracking HOTA and ID switches, depth MAE and RMSE, latency, throughput, and memory use. |
+
+## Dataset attribution
+
+The driving images come from the [KITTI Raw dataset](https://www.cvlibs.net/datasets/kitti/raw_data.php), sequence `2011_09_26_drive_0001_sync`. The [KITTI team](https://www.cvlibs.net/datasets/kitti/) publishes the data under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). Bounding boxes, labels, and confidence scores overlaid by this project are YOLO predictions, not KITTI ground-truth annotations.
+
+Andreas Geiger, Philip Lenz, Christoph Stiller, and Raquel Urtasun (2013). [Vision meets Robotics: The KITTI Dataset](https://doi.org/10.1177/0278364913491297). *The International Journal of Robotics Research*, 32(11), 1231–1237.
