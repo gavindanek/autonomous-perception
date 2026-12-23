@@ -1,6 +1,6 @@
 # Virtual environment
 perception-env/
-
+atp.env/
 # Python cache
 __pycache__/
 *.pyc
@@ -22,3 +22,7 @@ outputs/
 
 # Personal project notes
 atp_project_context.md
+project_context.md
+
+# Personal AI instructions
+AGENTS.md
