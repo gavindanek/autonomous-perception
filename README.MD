@@ -6,16 +6,16 @@ The project runs offline and is intended for research. It does not control a veh
 
 ## Current capabilities
 
-The project is in the image processing phase. [main.py](main.py) loads the first frame from the left color camera of KITTI drive `2011_09_26_drive_0001_sync`. It prints the image dimensions, data type, element count, and memory use, then displays the frame in an OpenCV window. After the window closes, the script converts the image from BGR to RGB in memory.
+[main.py](main.py) plays the left color camera sequence from KITTI drive `2011_09_26_drive_0001_sync`. Optional YOLO11 nano inference draws bounding boxes, labels, and confidence scores for pretrained classes at a confidence threshold of 0.25. Each frame is processed independently.
 
 ## Quick start
 
-Use Python 3.12 on a machine with a graphical desktop. From the repository root, create a virtual environment and install the two packages used by the current script.
+Use Python 3.12 on a machine with a graphical desktop. From the repository root, create a virtual environment and install the project dependencies.
 
 ```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install numpy opencv-python
+python3.12 -m venv atp.env
+source atp.env/bin/activate
+python -m pip install -r requirements.txt
 ```
 
 Under **City** on the [KITTI download page](https://www.cvlibs.net/datasets/kitti/raw_data.php), select drive `2011_09_26_drive_0001` and download the synchronized, rectified data. Extract the archive into `data/` so the first frame has this path relative to the repository root.
@@ -24,20 +24,23 @@ Under **City** on the [KITTI download page](https://www.cvlibs.net/datasets/kitt
 data/2011_09_26/2011_09_26_drive_0001_sync/image_02/data/0000000000.png
 ```
 
-The script uses this fixed path. To inspect another frame, change the path passed to `cv2.imread()` in [main.py](main.py).
+Run one of these commands from the repository root.
 
 ```bash
-python main.py
+python main.py                         # Original footage
+python main.py --snapshot              # Save the first annotated frame
+python main.py --detect                # CPU detection during playback
+python main.py --detect --device mps   # Apple Silicon GPU
 ```
 
-The first frame should have shape `(375, 1242, 3)` and data type `uint8`. Click the **KITTI Driving Scene** window and press any key to close it and let the script finish.
+The first detection run needs internet access to download weights unless `models/yolo11n.pt` is already present. Snapshot mode writes `outputs/0000000000_yolo.jpg` for this drive. During playback, press Q in the video window to quit. Playback targets 10 FPS and slows down if processing exceeds 100 ms per frame.
 
 ## Roadmap
 
 | Stage | Planned work |
 | --- | --- |
-| Image sequences | Read frames in chronological order, play back drives, and measure throughput. |
-| Object detection | Establish a pretrained YOLO baseline for vehicles, pedestrians, and cyclists. |
+| Image sequences | Measure throughput across devices. |
+| Object detection | Evaluate the pretrained detector on road users. |
 | Multi-object tracking | Maintain object IDs across frames using Kalman filters and Hungarian assignment. |
 | Stereo depth | Estimate depth from rectified stereo pairs and camera calibration data. |
 | 3D motion | Estimate object positions and relative velocities, account for camera motion, and visualize tracks from above. |
