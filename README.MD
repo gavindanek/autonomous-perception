@@ -1,16 +1,14 @@
 # Autonomous Vehicle Perception Engine
 
-A Python computer vision project for analyzing recorded driving scenes from the [KITTI Raw dataset](https://www.cvlibs.net/datasets/kitti/raw_data.php). The goal is to combine stereo camera images and vehicle motion data to estimate where nearby road users are and how they move.
+This Python pipeline detects objects in recorded [KITTI driving footage](https://www.cvlibs.net/datasets/kitti/raw_data.php) using pretrained Ultralytics YOLO11 nano weights. It can play the original drive, overlay predictions in an OpenCV window, or save an annotated frame without opening a window.
 
-The project runs offline and is intended for research. It does not control a vehicle.
-
-## Current capabilities
-
-[main.py](main.py) plays the left color camera sequence from KITTI drive `2011_09_26_drive_0001_sync`. Optional YOLO11 nano inference draws bounding boxes, labels, and confidence scores for pretrained classes at a default confidence threshold of 0.25. Each frame is processed independently.
+The current implementation processes each left-camera frame independently. Tracking objects across frames and estimating their distance and velocity are planned. The project is for offline research and does not control a vehicle.
 
 ## Quick start
 
-Use Python 3.12 on a machine with a graphical desktop. From the repository root, create a virtual environment and install the project dependencies.
+### 1. Install dependencies
+
+From the repository root, create a Python 3.12 environment. These commands use macOS or Linux.
 
 ```bash
 python3.12 -m venv atp.env
@@ -18,37 +16,63 @@ source atp.env/bin/activate
 python -m pip install -r requirements.txt
 ```
 
+### 2. Add the driving sequence
+
 Under **City** on the [KITTI download page](https://www.cvlibs.net/datasets/kitti/raw_data.php), select drive `2011_09_26_drive_0001` and download the synchronized, rectified data. Extract the archive into `data/` so the first frame has this path relative to the repository root.
 
 ```text
 data/2011_09_26/2011_09_26_drive_0001_sync/image_02/data/0000000000.png
 ```
 
-Run one of these commands from the repository root.
+### 3. Run the detector
+
+Start with a single frame to check the dataset path and model setup.
 
 ```bash
-python main.py                         # Original footage
-python main.py --snapshot              # Save the first annotated frame
-python main.py --detect                # CPU detection during playback
-python main.py --detect --device mps   # Apple Silicon GPU
+python main.py --snapshot
 ```
 
-The first detection run needs internet access to download weights unless `models/yolo11n.pt` is already present. Snapshot mode writes `outputs/0000000000_yolo.jpg` for this drive. During playback, press Q in the video window to quit. Playback targets 10 FPS and slows down if processing exceeds 100 ms per frame.
+The first detection run downloads the weights unless `models/yolo11n.pt` already exists. The command prints a count by class and saves the first readable frame to `outputs/<frame_number>_yolo.jpg`. With the complete drive, the filename is `0000000000_yolo.jpg`. Running it again replaces the same image.
 
-## Detection pipeline
+### 4. Play the drive
 
-Use `python main.py --detect --confidence 0.5` to change the confidence threshold. Valid values range from 0 to 1. The same option works with `--snapshot`.
+Playback requires a graphical desktop. Choose a command below and press **Q** in the video window to quit.
 
-[Frame loading](perception/frame_loader.py) streams BGR images in filename order and skips unreadable files. The [detector](perception/detector.py) returns one [Detection](perception/detection.py) per retained box, or an empty list when nothing is detected. Each box stores floating-point left, top, right and bottom coordinates in original image pixels, with the origin at the top left. The [renderer](perception/visualization.py) draws on a copy and rounds coordinates only for display.
+```bash
+python main.py                                  # Original footage
+python main.py --detect                         # CPU detection
+python main.py --detect --device mps            # Apple Silicon GPU
+python main.py --detect --confidence 0.5        # Filter out lower scores
+```
 
-Run `python -m pytest -q` from the project root to test the pipeline without KITTI or model weights.
+Both `--snapshot` and `--detect` accept `--device` (default `cpu`) and `--confidence` (0 to 1, default 0.25). Plain playback skips model loading. The player targets 10 FPS by subtracting processing time from each 100 ms frame interval. Slower inference reduces playback speed.
+
+## How a frame moves through the pipeline
+
+[main.py](main.py) coordinates the following stages and reuses one model for the entire drive.
+
+| Module | Responsibility |
+| --- | --- |
+| [frame_loader.py](perception/frame_loader.py) | Sorts KITTI filenames and decodes one BGR image at a time. Skips unreadable files and reports an error if none can be read. |
+| [detector.py](perception/detector.py) | Runs YOLO, transfers predictions to the CPU in one batch, and returns a list of detections. An empty list means no boxes were retained. |
+| [detection.py](perception/detection.py) | Stores each box, confidence score, class ID, and class name in an immutable `Detection`. Computes width, height, area, and center on demand. |
+| [visualization.py](perception/visualization.py) | Draws boxes, class names, and scores on a copy of the image. Only the renderer rounds coordinates to whole pixels. |
+
+Boxes use `(left, top, right, bottom)` in original image pixels. The origin is the top-left corner, with x increasing rightward and y increasing downward. For example, a box at `(320, 150, 510, 290)` is 190 pixels wide and 140 pixels tall, with center `(415, 220)`.
+
+## Tests
+
+```bash
+python -m pytest -q
+```
+
+The [tests](tests/test_detection.py) cover box geometry, invalid coordinates and scores, frame ordering, unreadable images, prediction conversion, empty results, and drawing without modifying the input. They use synthetic images and a simulated model, so they run without KITTI, weights, or a GPU.
 
 ## Roadmap
 
 | Stage | Planned work |
 | --- | --- |
-| Image sequences | Measure throughput across devices. |
-| Object detection | Evaluate the pretrained detector on road users. |
+| Detection association | Compute pairwise intersection over union (IoU) between boxes in consecutive frames and use it to build assignment costs. |
 | Multi-object tracking | Maintain object IDs across frames using Kalman filters and Hungarian assignment. |
 | Stereo depth | Estimate depth from rectified stereo pairs and camera calibration data. |
 | 3D motion | Estimate object positions and relative velocities, account for camera motion, and visualize tracks from above. |
