@@ -6,7 +6,7 @@ The project runs offline and is intended for research. It does not control a veh
 
 ## Current capabilities
 
-[main.py](main.py) plays the left color camera sequence from KITTI drive `2011_09_26_drive_0001_sync`. Optional YOLO11 nano inference draws bounding boxes, labels, and confidence scores for pretrained classes at a confidence threshold of 0.25. Each frame is processed independently.
+[main.py](main.py) plays the left color camera sequence from KITTI drive `2011_09_26_drive_0001_sync`. Optional YOLO11 nano inference draws bounding boxes, labels, and confidence scores for pretrained classes at a default confidence threshold of 0.25. Each frame is processed independently.
 
 ## Quick start
 
@@ -34,6 +34,14 @@ python main.py --detect --device mps   # Apple Silicon GPU
 ```
 
 The first detection run needs internet access to download weights unless `models/yolo11n.pt` is already present. Snapshot mode writes `outputs/0000000000_yolo.jpg` for this drive. During playback, press Q in the video window to quit. Playback targets 10 FPS and slows down if processing exceeds 100 ms per frame.
+
+## Detection pipeline
+
+Use `python main.py --detect --confidence 0.5` to change the confidence threshold. Valid values range from 0 to 1. The same option works with `--snapshot`.
+
+[Frame loading](perception/frame_loader.py) streams BGR images in filename order and skips unreadable files. The [detector](perception/detector.py) returns one [Detection](perception/detection.py) per retained box, or an empty list when nothing is detected. Each box stores floating-point left, top, right and bottom coordinates in original image pixels, with the origin at the top left. The [renderer](perception/visualization.py) draws on a copy and rounds coordinates only for display.
+
+Run `python -m pytest -q` from the project root to test the pipeline without KITTI or model weights.
 
 ## Roadmap
 
