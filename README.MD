@@ -60,19 +60,25 @@ Both `--snapshot` and `--detect` accept `--device` (default `cpu`) and `--confid
 
 Boxes use `(left, top, right, bottom)` in original image pixels. The origin is the top-left corner, with x increasing rightward and y increasing downward. For example, a box at `(320, 150, 510, 290)` is 190 pixels wide and 140 pixels tall, with center `(415, 220)`.
 
+## Comparing detections across frames
+
+[association.py](perception/association.py) compares boxes using intersection over union (IoU). Given two lists returned by the detector, `pairwise_iou(previous, current)` produces a matrix with one row per previous detection and one column per current detection. Empty frames keep their corresponding dimension at zero.
+
+`iou(a, b)` compares a single pair. `iou_cost_matrix(previous, current)` returns one minus each overlap, so identical boxes cost 0 and disjoint boxes cost 1. These functions use geometry alone. Playback still processes each frame independently.
+
 ## Tests
 
 ```bash
 python -m pytest -q
 ```
 
-The [tests](tests/test_detection.py) cover box geometry, invalid coordinates and scores, frame ordering, unreadable images, prediction conversion, empty results, and drawing without modifying the input. They use synthetic images and a simulated model, so they run without KITTI, weights, or a GPU.
+The [association tests](tests/test_association.py) check known overlaps, matrix orientation, costs, and empty frames. The [detection tests](tests/test_detection.py) cover box geometry, invalid coordinates and scores, frame ordering, unreadable images, prediction conversion, empty results, and drawing without modifying the input. They use synthetic images and a simulated model, so they run without KITTI, weights, or a GPU.
 
 ## Roadmap
 
 | Stage | Planned work |
 | --- | --- |
-| Detection association | Compute pairwise intersection over union (IoU) between boxes in consecutive frames and use it to build assignment costs. |
+| Detection association | Assign detections one-to-one while allowing objects to enter or leave the frame. |
 | Multi-object tracking | Maintain object IDs across frames using Kalman filters and Hungarian assignment. |
 | Stereo depth | Estimate depth from rectified stereo pairs and camera calibration data. |
 | 3D motion | Estimate object positions and relative velocities, account for camera motion, and visualize tracks from above. |
