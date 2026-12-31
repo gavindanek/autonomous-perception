@@ -50,3 +50,27 @@ def test_sparse_or_offscreen_boxes():
     depth[2, 2] = 10
     assert box_depth(depth, (0, 0, 8, 8)) is None
     assert box_depth(depth, (-12, 0, -2, 8)) is None
+
+
+def test_snapshot_pairs_by_filename_and_fails_on_missing_right(tmp_path, monkeypatch):
+    import main
+    from perception.detection import Detection
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "calib_cam_to_cam.txt").write_text(PAIR)
+    left = tmp_path / "drive/image_02/data"
+    right = tmp_path / "drive/image_03/data"
+    left.mkdir(parents=True)
+    right.mkdir(parents=True)
+    image = np.zeros((80, 320, 3), dtype=np.uint8)
+    cv2.imwrite(str(left / "001.png"), image)
+    cv2.imwrite(str(right / "002.png"), image)
+    monkeypatch.setattr(main.YoloDetector, "__init__", lambda *args: None)
+    monkeypatch.setattr(main.YoloDetector, "detect", lambda *_: [
+        Detection((150, 10, 300, 70), 0.9, 2, "car")
+    ])
+    with pytest.raises(ValueError, match="image_03/data/001.png"):
+        main.play_sequence(left, snapshot=True, depth=True)
+    cv2.imwrite(str(right / "001.png"), image)
+    main.play_sequence(left, snapshot=True, depth=True, kalman=True)
+    assert (tmp_path / "outputs/001_depth.jpg").is_file()
