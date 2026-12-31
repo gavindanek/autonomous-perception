@@ -41,3 +41,15 @@ def test_offline_export(tmp_path, monkeypatch):
         assert all(video.read()[0] for _ in range(3))
     finally:
         video.release()
+
+
+def test_package_contains_only_application_sources(tmp_path):
+    from zipfile import ZipFile
+    from package_scene import build
+
+    archive = tmp_path / "scene.pyz"
+    build(archive)
+    with ZipFile(archive) as app:
+        files = set(app.namelist())
+        assert {"__main__.py", "main.py", "perception/motion.py"} <= files
+        assert all(name.endswith(".py") or name == "perception/" for name in files)
