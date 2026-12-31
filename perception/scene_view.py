@@ -6,12 +6,16 @@ import numpy as np
 from .motion import Motion
 
 
-def road_mask(depth: np.ndarray, k: np.ndarray) -> np.ndarray:
+def road_mask(frame: np.ndarray, depth: np.ndarray, k: np.ndarray) -> np.ndarray:
     """Near-level KITTI road baseline with approximate camera height 1.65 m."""
     h, w = depth.shape
     rows = np.arange(h, dtype=np.float32)[:, None]
     y = depth * ((rows - float(k[1, 2])) / float(k[1, 1]))
     ground = ((depth > 3) & (depth < 45) & (np.abs(y - 1.65) < .25 + .012 * depth))
+    # Rail beds and grass may be level with the road but have dense edges.
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    edges = cv2.convertScaleAbs(cv2.Sobel(gray, cv2.CV_16S, 1, 0))
+    ground &= cv2.blur(edges, (15, 15)) < 45
     joined = cv2.morphologyEx(ground.astype(np.uint8), cv2.MORPH_CLOSE,
                               np.ones((7, 7), np.uint8))
     _, labels = cv2.connectedComponents(joined)

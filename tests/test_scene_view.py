@@ -9,12 +9,15 @@ def test_road_excludes_obstacles_and_missing_depth():
     depth = np.full((100, 160), np.nan)
     depth[50:90] = 165 / np.arange(10, 50)[:, None]
     depth[65:76, 50:60] = 12
-    mask = road_mask(depth, k)
+    frame = np.zeros((100, 160, 3), np.uint8)
+    frame[:, 110:150:4] = 255
+    mask = road_mask(frame, depth, k)
+    assert not mask[75, 130]
     assert mask[80, 80] and not mask[70, 55] and not mask[0].any()
     image = np.zeros((100, 160, 3), np.uint8)
     overlay_road(image, mask)
     assert image[80, 80].any() and not image[70, 55].any()
-    assert not road_mask(depth * np.nan, k).any()
+    assert not road_mask(frame, depth * np.nan, k).any()
 
 
 def test_forecast_draws_on_metric_grid():

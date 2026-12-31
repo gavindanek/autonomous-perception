@@ -6,7 +6,8 @@ from .detection import Detection
 
 
 class YoloDetector:
-    def __init__(self, device: str = "cpu", confidence: float = 0.25) -> None:
+    def __init__(self, device: str = "cpu", confidence: float = 0.25, *,
+                 weights: Path = Path("models/yolo11n.pt"), size: int | None = None) -> None:
         if not 0 <= confidence <= 1:
             raise ValueError("Confidence must be between 0 and 1")
 
@@ -14,14 +15,15 @@ class YoloDetector:
         from ultralytics import YOLO
 
         Path("models").mkdir(exist_ok=True)
-        self.model = YOLO("models/yolo11n.pt")
+        self.model = YOLO(str(weights))
+        self.options = {} if size is None else {"imgsz": size}
         self.device = device
         self.confidence = confidence
 
     def detect(self, frame: np.ndarray) -> list[Detection]:
         # OpenCV supplies one BGR image, so we need only the first result.
         result = self.model.predict(
-            frame, conf=self.confidence, device=self.device, verbose=False
+            frame, conf=self.confidence, device=self.device, verbose=False, **self.options
         )[0]
 
         # Move all boxes to the CPU together. Each row describes one object.
