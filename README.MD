@@ -41,12 +41,13 @@ Playback requires a graphical desktop. Choose a command below and press **Q** in
 ```bash
 python main.py                                  # Original footage
 python main.py --detect                         # CPU detection
-python main.py --track                          # Detection with persistent IDs
+python main.py --track                          # Last-box IoU baseline
+python main.py --kalman                         # Motion-assisted tracking
 python main.py --detect --device mps            # Apple Silicon GPU
 python main.py --detect --confidence 0.5        # Filter out lower scores
 ```
 
-`--track`, `--snapshot` and `--detect` accept `--device` (default `cpu`) and `--confidence` (0 to 1, default 0.25). Plain playback skips model loading. The player targets 10 FPS by subtracting processing time from each 100 ms frame interval. Slower inference reduces playback speed.
+`--kalman`, `--track`, `--snapshot` and `--detect` accept `--device` (default `cpu`) and `--confidence` (0 to 1, default 0.25). Plain playback skips model loading. The player targets 10 FPS by subtracting processing time from each 100 ms frame interval. Slower inference reduces playback speed.
 
 ## How a frame moves through the pipeline
 
@@ -67,6 +68,12 @@ Boxes use `(left, top, right, bottom)` in original image pixels. The origin is t
 
 `iou(a, b)` compares a single pair. `iou_cost_matrix(previous, current)` returns one minus each overlap, so identical boxes cost 0 and disjoint boxes cost 1. These functions use geometry alone. With `--track`, [IoUTracker](perception/tracker.py) compares current detections with the last observed boxes. SciPy assigns same-class pairs with IoU of at least 0.3, maximizing match count first and total overlap second. New detections receive fresh IDs. Missing objects stay hidden and can recover their IDs after up to two missed frames. Fast motion, crossings and class changes can break identity continuity.
 
+### Motion prediction
+
+`--kalman` enables tracking on its own. Each track has a [Kalman filter](perception/kalman_filter.py) with state `[cx, cy, vx, vy]` in pixels and pixels per processed frame. Before assignment, the filter predicts a center using constant velocity. The tracker places the last observed width and height around that center and applies the same class and IoU thresholds as the baseline. Matched observations correct the estimate. Unmatched tracks predict through gaps but remain hidden. Playback draws the actual detections.
+
+The filter assumes evenly spaced frames. Skipped files, abrupt turns, camera motion and rapid scale changes can cause mismatches. The initial noise settings are untuned. Image velocity does not measure physical vehicle speed.
+
 ## Tests
 
 ```bash
@@ -79,7 +86,7 @@ The [association tests](tests/test_association.py) check known overlaps, matrix 
 
 | Stage | Planned work |
 | --- | --- |
-| Multi-object tracking | Compare Kalman motion prediction against the IoU tracker. |
+| Multi-object tracking | Measure ID switches and HOTA for both trackers on labeled sequences. |
 | Stereo depth | Estimate depth from rectified stereo pairs and camera calibration data. |
 | 3D motion | Estimate object positions and relative velocities, account for camera motion, and visualize tracks from above. |
 | Scene understanding | Segment the road and predict short-term object trajectories. |
