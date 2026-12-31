@@ -4,17 +4,20 @@ import numpy as np
 from .detection import Detection
 
 
-def draw_detections(frame: np.ndarray, detections: list[Detection]) -> np.ndarray:
+def draw_detections(frame: np.ndarray, detections: list[Detection],
+                    track_ids: list[int] | None = None) -> np.ndarray:
     # Keep the original pixels available for later processing.
     image = frame.copy()
     height, width = image.shape[:2]
     color = (80, 230, 160)
     font = cv2.FONT_HERSHEY_SIMPLEX
-    for detection in detections:
+    for index, detection in enumerate(detections):
         # Round only when drawing. Tracking will use the full precision.
         x1, y1, x2, y2 = map(round, detection.bbox)
         cv2.rectangle(image, (x1, y1), (x2, y2), color, 2)
         label = f"{detection.class_name} {detection.confidence:.2f}"
+        if track_ids is not None:
+            label = f"#{track_ids[index]} {label}"
         (w, h), baseline = cv2.getTextSize(label, font, 0.5, 1)
         # Keep labels visible near the top and right edges.
         x = max(0, min(x1, width - w - 6))
