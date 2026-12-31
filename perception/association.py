@@ -1,8 +1,9 @@
-"""Compare detections by geometry alone, using original image coordinates."""
+"""Compare detections, using original image coordinates."""
 
 from collections.abc import Sequence
 
 import numpy as np
+from scipy.optimize import linear_sum_assignment
 from numpy.typing import NDArray
 
 from .detection import Detection
@@ -42,3 +43,24 @@ def iou_cost_matrix(
 ) -> NDArray[np.float64]:
     """Convert overlap to assignment cost. Identical boxes cost 0, disjoint boxes 1."""
     return 1.0 - pairwise_iou(previous, current)
+
+
+def match_detections(
+    previous: Sequence[Detection], current: Sequence[Detection], min_iou: float
+) -> list[tuple[int, int]]:
+    """Return one-to-one (previous, current) indices for eligible pairs."""
+    if not 0 < min_iou <= 1:
+        raise ValueError("min_iou must be in (0, 1]")
+    if not previous or not current:
+        return []
+
+    costs = iou_cost_matrix(previous, current)
+    same_class = np.equal.outer(
+        [d.class_id for d in previous], [d.class_id for d in current]
+    )
+    eligible = same_class & (costs <= 1 - min_iou)
+    # One invalid pair costs more than all valid pairs combined. This
+    # maximizes valid match count before minimizing total overlap cost.
+    costs[~eligible] = min(costs.shape) + 1
+    rows, cols = linear_sum_assignment(costs)
+    return [(int(i), int(j)) for i, j in zip(rows, cols) if eligible[i, j]]
