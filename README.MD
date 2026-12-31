@@ -2,7 +2,7 @@
 
 This Python pipeline detects objects in recorded [KITTI driving footage](https://www.cvlibs.net/datasets/kitti/raw_data.php) using pretrained Ultralytics YOLO11 nano weights. It can play the original drive, overlay predictions in an OpenCV window, or save an annotated frame without opening a window.
 
-The optional IoU tracker maintains object IDs across left-camera frames. Distance and velocity estimation are planned. The project is for offline research and does not control a vehicle.
+The optional IoU tracker maintains object IDs across left-camera frames. Stereo depth is optional. Physical velocity estimation is planned. The project is for offline research and does not control a vehicle.
 
 ## Quick start
 
@@ -74,6 +74,19 @@ Boxes use `(left, top, right, bottom)` in original image pixels. The origin is t
 
 The filter assumes evenly spaced frames. Skipped files, abrupt turns, camera motion and rapid scale changes can cause mismatches. The initial noise settings are untuned. Image velocity does not measure physical vehicle speed.
 
+## Stereo depth
+
+Keep the synchronized right color images in `image_03/data` alongside `image_02/data`. Extract [KITTI calibration for September 26](https://s3.eu-central-1.amazonaws.com/avg-kitti/raw_data/2011_09_26_calib.zip) under `data/` so that `data/2011_09_26/calib_cam_to_cam.txt` exists. Use original rectified images. A missing right frame or mismatched size stops processing.
+
+```bash
+python main.py --depth --snapshot   # outputs/0000000000_depth.jpg
+python main.py --depth --kalman     # tracked objects with depth
+```
+
+`--depth` enables detection. Playback pairs equal filenames. [StereoDepth](perception/stereo.py) uses OpenCV StereoSGBM with a 128-pixel disparity search. For the shared rectified intrinsics, optical-axis depth is `Z = focal_px * baseline_m / disparity_px`. The horizontal baseline comes from both projection matrices. Nonpositive or nonfinite disparities produce NaN.
+
+Each label reports median Z over the central half of the box in each dimension. Fewer than half valid pixels yields N/A. This estimates forward depth, not Euclidean range. Nearby objects (roughly within 3 m), the left image margin, occlusions, distant objects and low-texture surfaces can give unreliable or missing values. Background pixels can bias the median.
+
 ## Tests
 
 ```bash
@@ -87,7 +100,7 @@ The [association tests](tests/test_association.py) check known overlaps, matrix 
 | Stage | Planned work |
 | --- | --- |
 | Multi-object tracking | Measure ID switches and HOTA for both trackers on labeled sequences. |
-| Stereo depth | Estimate depth from rectified stereo pairs and camera calibration data. |
+| Stereo depth | Validate estimates against projected LiDAR measurements. |
 | 3D motion | Estimate object positions and relative velocities, account for camera motion, and visualize tracks from above. |
 | Scene understanding | Segment the road and predict short-term object trajectories. |
 | Evaluation | Compare models and image resolutions on held-out sequences using detection mAP, tracking HOTA and ID switches, depth MAE and RMSE, latency, throughput, and memory use. |
