@@ -2,7 +2,7 @@
 
 This Python pipeline detects objects in recorded [KITTI driving footage](https://www.cvlibs.net/datasets/kitti/raw_data.php) using pretrained Ultralytics YOLO11 nano weights. It can play the original drive, overlay predictions in an OpenCV window, or save an annotated frame without opening a window.
 
-The current implementation processes each left-camera frame independently. Tracking objects across frames and estimating their distance and velocity are planned. The project is for offline research and does not control a vehicle.
+The optional IoU tracker maintains object IDs across left-camera frames. Distance and velocity estimation are planned. The project is for offline research and does not control a vehicle.
 
 ## Quick start
 
@@ -41,11 +41,12 @@ Playback requires a graphical desktop. Choose a command below and press **Q** in
 ```bash
 python main.py                                  # Original footage
 python main.py --detect                         # CPU detection
+python main.py --track                          # Detection with persistent IDs
 python main.py --detect --device mps            # Apple Silicon GPU
 python main.py --detect --confidence 0.5        # Filter out lower scores
 ```
 
-Both `--snapshot` and `--detect` accept `--device` (default `cpu`) and `--confidence` (0 to 1, default 0.25). Plain playback skips model loading. The player targets 10 FPS by subtracting processing time from each 100 ms frame interval. Slower inference reduces playback speed.
+`--track`, `--snapshot` and `--detect` accept `--device` (default `cpu`) and `--confidence` (0 to 1, default 0.25). Plain playback skips model loading. The player targets 10 FPS by subtracting processing time from each 100 ms frame interval. Slower inference reduces playback speed.
 
 ## How a frame moves through the pipeline
 
@@ -64,7 +65,7 @@ Boxes use `(left, top, right, bottom)` in original image pixels. The origin is t
 
 [association.py](perception/association.py) compares boxes using intersection over union (IoU). Given two lists returned by the detector, `pairwise_iou(previous, current)` produces a matrix with one row per previous detection and one column per current detection. Empty frames keep their corresponding dimension at zero.
 
-`iou(a, b)` compares a single pair. `iou_cost_matrix(previous, current)` returns one minus each overlap, so identical boxes cost 0 and disjoint boxes cost 1. These functions use geometry alone. Playback still processes each frame independently.
+`iou(a, b)` compares a single pair. `iou_cost_matrix(previous, current)` returns one minus each overlap, so identical boxes cost 0 and disjoint boxes cost 1. These functions use geometry alone. With `--track`, [IoUTracker](perception/tracker.py) compares current detections with the last observed boxes. SciPy assigns same-class pairs with IoU of at least 0.3, maximizing match count first and total overlap second. New detections receive fresh IDs. Missing objects stay hidden and can recover their IDs after up to two missed frames. Fast motion, crossings and class changes can break identity continuity.
 
 ## Tests
 
@@ -78,8 +79,7 @@ The [association tests](tests/test_association.py) check known overlaps, matrix 
 
 | Stage | Planned work |
 | --- | --- |
-| Detection association | Assign detections one-to-one while allowing objects to enter or leave the frame. |
-| Multi-object tracking | Maintain object IDs across frames using Kalman filters and Hungarian assignment. |
+| Multi-object tracking | Compare Kalman motion prediction against the IoU tracker. |
 | Stereo depth | Estimate depth from rectified stereo pairs and camera calibration data. |
 | 3D motion | Estimate object positions and relative velocities, account for camera motion, and visualize tracks from above. |
 | Scene understanding | Segment the road and predict short-term object trajectories. |
