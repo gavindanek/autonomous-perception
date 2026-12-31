@@ -45,3 +45,37 @@ class Calibration:
         valid = np.isfinite(disparity) & (disparity > 0)
         np.divide(self.focal_px * self.baseline_m, disparity, out=result, where=valid)
         return result
+
+
+class StereoDepth:
+    def __init__(self, calibration: Calibration) -> None:
+        self.calibration = calibration
+        self.matcher = cv2.StereoSGBM_create(
+            minDisparity=0, numDisparities=128, blockSize=5,
+            P1=8 * 5**2, P2=32 * 5**2, disp12MaxDiff=1,
+            uniquenessRatio=10, speckleWindowSize=50, speckleRange=2,
+        )
+
+    def compute(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
+        """Return H x W float32 depth for a synchronized pair of BGR frames."""
+        width, height = self.calibration.size
+        if left.shape != (height, width, 3) or right.shape != left.shape or width <= 128:
+            raise ValueError("Expected matching calibrated BGR frames wider than 128 pixels")
+        raw = self.matcher.compute(cv2.cvtColor(left, cv2.COLOR_BGR2GRAY),
+                                   cv2.cvtColor(right, cv2.COLOR_BGR2GRAY))
+        # OpenCV stores disparities as signed integers with four fractional bits.
+        return self.calibration.depth(raw.astype(np.float32) / 16)
+
+
+def box_depth(depth: np.ndarray, bbox: tuple[float, float, float, float]) -> float | None:
+    """Median of the central half of the box, requiring half the patch valid."""
+    left, top, right, bottom = bbox
+    dx, dy = (right - left) / 4, (bottom - top) / 4
+    height, width = depth.shape
+    x1, x2 = max(0, round(left + dx)), min(width, round(right - dx))
+    y1, y2 = max(0, round(top + dy)), min(height, round(bottom - dy))
+    if x2 <= x1 or y2 <= y1:
+        return None
+    patch = depth[y1:y2, x1:x2]
+    valid = patch[np.isfinite(patch) & (patch > 0)]
+    return float(np.median(valid)) if valid.size * 2 >= patch.size else None
