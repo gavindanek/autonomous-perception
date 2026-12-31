@@ -7,15 +7,17 @@ import cv2
 
 from perception.detector import YoloDetector
 from perception.frame_loader import load_frames
+from perception.tracker import IoUTracker
 from perception.visualization import draw_detections
 
 FRAMES = Path("data/2011_09_26/2011_09_26_drive_0001_sync/image_02/data")
 
 
 def play_sequence(directory: Path, detect: bool = False, snapshot: bool = False,
-                  device: str = "cpu", confidence: float = 0.25) -> None:
+                  device: str = "cpu", confidence: float = 0.25, track: bool = False) -> None:
     # Reuse one model for the whole drive.
-    detector = YoloDetector(device, confidence) if detect or snapshot else None
+    detector = YoloDetector(device, confidence) if detect or snapshot or track else None
+    tracker = IoUTracker() if track else None
     if not snapshot:
         print("Press Q to quit.")
     try:
@@ -23,7 +25,8 @@ def play_sequence(directory: Path, detect: bool = False, snapshot: bool = False,
         for path, frame in load_frames(directory):
             if detector is not None:
                 detections = detector.detect(frame)
-                frame = draw_detections(frame, detections)
+                ids = tracker.update(detections) if tracker is not None else None
+                frame = draw_detections(frame, detections, ids)
 
                 # Save the first readable frame and stop.
                 if snapshot:
@@ -52,6 +55,7 @@ def play_sequence(directory: Path, detect: bool = False, snapshot: bool = False,
 if __name__ == "__main__":
     # Read playback options when running this file directly.
     parser = argparse.ArgumentParser(description="View KITTI frames with optional YOLO detection.")
+    parser.add_argument("--track", action="store_true", help="Detect and display persistent IDs")
     parser.add_argument("--detect", action="store_true", help="Annotate playback with YOLO")
     parser.add_argument("--snapshot", action="store_true", help="Save the first annotated frame and exit")
     parser.add_argument("--device", default="cpu", help="Inference device, e.g. cpu or mps")
@@ -59,4 +63,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not 0 <= args.confidence <= 1:
         parser.error("--confidence must be between 0 and 1")
-    play_sequence(FRAMES, args.detect, args.snapshot, args.device, args.confidence)
+    play_sequence(FRAMES, args.detect, args.snapshot, args.device, args.confidence, args.track)
