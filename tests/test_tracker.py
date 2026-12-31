@@ -46,3 +46,27 @@ def test_inclusive_threshold_and_one_to_one_matching():
 def test_invalid_settings(kwargs):
     with pytest.raises(ValueError):
         IoUTracker(**kwargs)
+
+
+@pytest.mark.parametrize("kalman, expected", [(False, 2), (True, 1)])
+def test_motion_bridges_gap_beyond_last_box(kalman, expected):
+    tracker = IoUTracker(kalman=kalman)
+    for x in (0, 4, 8):
+        assert tracker.update([box(x)]) == [1]
+    assert tracker.update([]) == []
+    assert tracker.update([]) == []
+    assert tracker.update([box(20)]) == [expected]
+
+
+def test_motion_preserves_ids_when_objects_cross():
+    tracker = IoUTracker(kalman=True)
+    for x in (0, 4, 8, 12, 16):
+        assert tracker.update([box(x), box(20 - x)]) == [1, 2]
+
+
+def test_predictions_expire_and_respect_classes():
+    tracker = IoUTracker(kalman=True, max_missed=0)
+    assert tracker.update([box(0)]) == [1]
+    assert tracker.update([box(0, 5)]) == [2]
+    assert tracker.update([]) == []
+    assert tracker.update([box(0, 5)]) == [3]
