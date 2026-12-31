@@ -2,7 +2,7 @@
 
 This Python pipeline detects objects in recorded [KITTI driving footage](https://www.cvlibs.net/datasets/kitti/raw_data.php) using pretrained Ultralytics YOLO11 nano weights. It can play the original drive, overlay predictions in an OpenCV window, or save an annotated frame without opening a window.
 
-The optional IoU tracker maintains object IDs across left-camera frames. Stereo depth is optional. Physical velocity estimation is planned. The project is for offline research and does not control a vehicle.
+The optional IoU tracker maintains object IDs across left-camera frames. Stereo depth is optional. The offline scene exporter adds metric motion, road candidates and a top-down view. The project is for offline research and does not control a vehicle.
 
 ## Quick start
 
@@ -95,15 +95,61 @@ python -m pytest -q
 
 The [association tests](tests/test_association.py) check known overlaps, matrix orientation, costs, and empty frames. The [detection tests](tests/test_detection.py) cover box geometry, invalid coordinates and scores, frame ordering, unreadable images, prediction conversion, empty results, and drawing without modifying the input. They use synthetic images and a simulated model, so they run without KITTI, weights, or a GPU.
 
-## Roadmap
+## Export a complete scene
 
-| Stage | Planned work |
-| --- | --- |
-| Multi-object tracking | Measure ID switches and HOTA for both trackers on labeled sequences. |
-| Stereo depth | Validate estimates against projected LiDAR measurements. |
-| 3D motion | Estimate object positions and relative velocities, account for camera motion, and visualize tracks from above. |
-| Scene understanding | Segment the road and predict short-term object trajectories. |
-| Evaluation | Compare models and image resolutions on held-out sequences using detection mAP, tracking HOTA and ID switches, depth MAE and RMSE, latency, throughput, and memory use. |
+Use the synchronized raw drive with both color cameras, `image_02/timestamps.txt`, and `oxts/data`. Extract all three date calibration files from the calibration archive above. Run from the repository root with local YOLO weights. Each run needs a new output directory.
+
+```bash
+python scene.py --output outputs/demo
+python scene.py --evaluate --size 640 --output outputs/benchmark640
+python scene.py --evaluate --size 416 --output outputs/benchmark416
+```
+
+Evaluation additionally requires `velodyne_points/data` and `tracklet_labels.xml` under the drive. Extract the [drive 0001 tracklets](https://s3.eu-central-1.amazonaws.com/avg-kitti/raw_data/2011_09_26_drive_0001/2011_09_26_drive_0001_tracklets.zip) under `data/`. These references are used only for scoring. Use `--drive` for another synchronized drive and `--weights` for a trusted local Ultralytics detector with COCO class names. Keep development and held-out drives separate. Change one setting at a time.
+
+- **scene.mp4** shows observations on the left and a 10 m grid on the right. Orange arrows predict one second of motion in the current camera axes. Signed Vz is relative forward velocity in m/s. Negative means decreasing depth. The video uses the median capture interval, so missing frames compress playback.
+- **tracks.jsonl** contains one record per readable left frame. Time is seconds from the first image timestamp. Each detection has pixel bounds, confidence, class, ID, XYZ in meters, two velocity vectors in m/s and a one-second forecast in meters. Missing estimates are JSON null.
+- **report.json** records settings, timing, memory and optional accuracy metrics.
+
+### Geometry and assumptions
+
+[Camera geometry](perception/geometry.py) back-projects the box center at median stereo depth into rectified camera 02 coordinates. X points right, Y down, Z forward. This approximates a visible point on the object. It can move as the detected box changes. The camera-to-IMU transform includes the offset between cameras 00 and 02. Synchronized OXTS roll, pitch, yaw and locally scaled Mercator translations place observations in a common world frame.
+
+[Motion estimation](perception/motion.py) takes median pairwise slopes over up to 0.6 seconds with at least three valid samples. Gaps over 0.35 seconds reset history. Relative motion differentiates camera coordinates. Compensated motion differentiates world coordinates and rotates the velocity into current camera axes. Forecasts assume constant world velocity with the viewing frame fixed at the present pose. ID switches, depth jitter, abrupt turns and GPS errors can produce large errors.
+
+[Road segmentation](perception/scene_view.py) marks a central connected region of low-texture stereo points near the expected 1.65 m camera height, between 3 and 45 m ahead. This geometric baseline may include flat sidewalks and miss markings, steep roads or textured surfaces. Road and forecast accuracy have not been established.
+
+### Development measurements
+
+KITTI Raw 2011-09-26 drive 0001, 108 frames, Apple M2 CPU, Python 3.12, YOLO11n, confidence 0.25, Ultralytics 8.4.254, PyTorch 2.16.0, OpenCV 5.1.0. One run per detector size, original stereo resolution in both. This sequence was used during development.
+
+| Input size | Car AP50 | Car mAP | HOTA IoU / Kalman | ID switches IoU / Kalman | Median / p95 ms | Export FPS | Peak RSS MiB |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 640 | 0.743 | 0.397 | 0.535 / 0.547 | 7 / 6 | 120.1 / 141.4 | 6.85 | 381.2 |
+| 416 | 0.585 | 0.292 | 0.478 / 0.492 | 6 / 5 | 111.5 / 141.0 | 7.25 | 368.8 |
+
+[Evaluation](perception/evaluation.py) projects raw Car cuboids with truncation 0 or 1 and all corners in front of the camera. Boxes are clipped to the image. Scores use only car predictions above the configured threshold. AP averages interpolated precision at 101 recall levels. Single-class mAP averages IoU 0.50 through 0.95 in 0.05 steps. HOTA averages 19 thresholds with global ID alignment. ID switches compare consecutive successful matches per label at IoU 0.5, including across gaps. These are local diagnostics, not official KITTI leaderboard scores. The smaller input produced fewer detections, which can also reduce switch counts.
+
+Stereo depth MAE was 1.56 m and RMSE was 6.64 m on 1,864,707 valid samples out of 2,061,273 projected LiDAR pixels between 3 and 80 m. Scoring uses the nearest return at each rounded pixel and excludes missing estimates. This measures pixel depth, not object-center error. Time offsets and occlusions can affect results.
+
+Processing latency spans right-image loading through rendering, including the first inference but excluding left decoding, scoring and output. Export FPS uses the frame loop including decoding, scoring accumulation and file writes, excluding initialization and final metric reduction. Peak RSS covers the process on macOS or Linux. GPU memory is unmeasured.
+
+### Held-out comparison
+
+Drive 0002 from 2011-09-26 was reserved for a single comparison with the same CPU, pipeline and confidence threshold. Each configuration processed 77 frames in a separate process. There was only **one annotated car across 11 frames**. A single missed object or extra detection can substantially move these scores. Treat them as a small reproducibility check. The results cannot establish a general model ranking.
+
+| Weights | Size | Car predictions | AP50 | mAP | HOTA IoU / Kalman | Switches IoU / Kalman | Median / p95 ms | Export FPS | RSS MiB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| yolo11n | 416 | 8 | 0.522 | 0.391 | 0.370 / 0.370 | 1 / 1 | 107.6 / 114.9 | 7.75 | 409.3 |
+| yolo11n | 640 | 38 | 0.768 | 0.602 | 0.469 / 0.469 | 0 / 0 | 119.5 / 124.7 | 7.02 | 402.5 |
+| yolov8n | 416 | 8 | 0.507 | 0.310 | 0.345 / 0.345 | 1 / 1 | 107.6 / 110.8 | 7.71 | 396.4 |
+| yolov8n | 640 | 41 | 0.624 | 0.453 | 0.432 / 0.432 | 0 / 0 | 120.7 / 130.6 | 6.94 | 433.9 |
+
+Both models used identical full-resolution stereo. Depth MAE was 0.916 m and RMSE was 3.528 m on 1,325,622 of 1,459,620 reference pixels. To reproduce, use the [synchronized drive](https://s3.eu-central-1.amazonaws.com/avg-kitti/raw_data/2011_09_26_drive_0002/2011_09_26_drive_0002_sync.zip), [tracklets](https://s3.eu-central-1.amazonaws.com/avg-kitti/raw_data/2011_09_26_drive_0002/2011_09_26_drive_0002_tracklets.zip) and [YOLOv8n weights](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8n.pt). Run the evaluation commands with `--drive data/2011_09_26/2011_09_26_drive_0002_sync`, `--weights models/yolov8n.pt` or `--weights models/yolo11n.pt`, and distinct output folders. Use a fresh drive for future held-out comparisons after changing settings.
+
+### Offline deployment
+
+Run `python package_scene.py` to create `outputs/scene.pyz`. Copy the archive and requirements file to a Python 3.12 environment with the dependencies installed. Keep data and trusted weights separate. Run `python scene.pyz --drive PATH_TO_SYNC_DRIVE --weights PATH_TO_WEIGHTS --output results`. The date calibration files belong one directory above the drive. No GUI or server is needed.
 
 ## Dataset attribution
 
